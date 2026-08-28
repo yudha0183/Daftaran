@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dashboard Rekap Presensi</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .sticky-col { position: sticky; left: 0; z-index: 10; }
+        .sticky-head { position: sticky; top: 0; z-index: 20; }
+        .loader-overlay {
+            position: fixed; inset: 0; background: rgba(248, 250, 252, 0.95); z-index: 60;
+            display: flex; justify-content: center; align-items: center; flex-direction: column;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen">
+<div id="app" class="max-w-[1400px] mx-auto px-4 md:px-6 py-6">
+
+    <div v-if="isFetching" class="loader-overlay">
+        <svg class="animate-spin h-10 w-10 text-indigo-600 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <p class="text-slate-600 font-medium">Memuat Data Presensi...</p>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden mb-6">
+        <div class="px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 bg-indigo-600 text-white rounded-xl flex items-center justify-center">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-slate-800">Dashboard Rekap Presensi</h1>
+                    <p class="text-xs text-slate-500">Admin: {{ emailUser || '-' }}</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <a href="?page=" class="text-sm font-medium text-indigo-600 hover:text-indigo-800 border border-indigo-200 rounded-lg px-3 py-2 hover:bg-indigo-50 transition">Form Presensi (index)</a>
+            </div>
+        </div>
+        <div class="flex border-t border-slate-200">
+            <button @click="tab='perbandingan'" :class="tab==='perbandingan' ? 'border-b-2 border-indigo-600 text-indigo-700 font-semibold' : 'text-slate-500 hover:text-slate-700'" class="px-6 py-3 text-sm transition">Perbandingan</button>
+            <button @click="tab='hasil'" :class="tab==='hasil' ? 'border-b-2 border-indigo-600 text-indigo-700 font-semibold' : 'text-slate-500 hover:text-slate-700'" class="px-6 py-3 text-sm transition">Hasil Koreksi</button>
+            <button @click="tab='riwayat'" :class="tab==='riwayat' ? 'border-b-2 border-indigo-600 text-indigo-700 font-semibold' : 'text-slate-500 hover:text-slate-700'" class="px-6 py-3 text-sm transition">Riwayat</button>
+            <button @click="tab='bantuan'" :class="tab==='bantuan' ? 'border-b-2 border-indigo-600 text-indigo-700 font-semibold' : 'text-slate-500 hover:text-slate-700'" class="px-6 py-3 text-sm transition">Bantuan / Data</button>
+        </div>
+    </div>
+
+    <p v-if="error" class="mb-4 px-4 py-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm font-medium">{{ error }}</p>
+
+    <template v-if="tab === 'hasil'">
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 mb-6">
+            <h2 class="font-semibold text-slate-700 mb-3">Sumber Data Moodle</h2>
+            <div class="flex flex-wrap gap-2 mb-4">
+                <button @click="setSource('excel')" :class="source==='excel' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'" class="px-4 py-2 rounded-lg border text-sm font-medium transition">Upload Excel (baru)</button>
+                <button @click="setSource('moodle')" :disabled="loadingSheet" :class="source==='moodle' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'" class="px-4 py-2 rounded-lg border text-sm font-medium transition disabled:opacity-50">
+                    Sheet Moodle{{ loadingSheet ? '...' : '' }}
+                </button>
+                <button @click="jalankanSinkronisasi" :disabled="syncing" class="px-4 py-2 rounded-lg border text-sm font-medium transition bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 disabled:opacity-50">
+                    {{ syncing ? 'Menyinkronkan...' : 'Sinkronisasi ke Sheet Moodle' }}
+                </button>
+            </div>
+            <div v-if="syncResult" :class="syncResult.status === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'" class="mb-4 px-4 py-3 border rounded-xl text-sm font-medium whitespace-pre-line">
+                {{ syncResult.message }}
+            </div>
+
+            <div v-if="source === 'excel'">
+                <label class="block cursor-pointer">
+                    <input type="file" accept=".xlsx,.xls" class="hidden" @change="onFileChange">
+                    <div class="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center hover:border-indigo-400 hover:bg-indigo-50/40 transition" @drop.prevent="handleDrop" @dragover.prevent>
+                        <p class="text-slate-500 text-sm mb-1" v-if="!uploading">{{ excel.loaded ? 'File: ' + excel.fileName : 'Tarik file Excel Moodle ke sini atau klik untuk memilih' }}</p>
+                        <p class="text-slate-500 text-sm mb-1" v-else>Memproses file...</p>
+                        <p v-if="excel.loaded && !uploading" class="text-xs text-slate-400">Klik untuk ganti file</p>
+                        <p v-if="!excel.loaded && !uploading" class="text-xs text-indigo-500 font-medium">.xlsx / .xls — Export Attendance Moodle</p>
+                    </div>
+                </label>
+                <p v-if="excel.loaded" class="mt-2 text-xs text-slate-500 font-medium">
+                    Terdeteksi: {{ excel.sessions.length }} sesi, {{ countNpm(excel.records) }} mahasiswa
+                </p>
+            </div>
+
+            <div v-if="source === 'moodle'" class="text-sm text-slate-500">
+                {{ moodle.sessions.length ? 'Sheet Moodle dimuat: ' + moodle.sessions.length + ' sesi, ' + countNpm(moodle.records) + ' mahasiswa (sel biru = hasil sinkronisasi).' : 'Klik tombol "Sheet Moodle" untuk memuat.' }}
+            </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 mb-6">
+            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Angkatan</span>
+                    <select v-model="filters.angkatan" @change="onAngkatanChange" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="a in listAngkatan" :key="a" :value="a">{{ a }}</option>
+                    </select>
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Blok</span>
+                    <select v-model="filters.blok" @change="onBlokChange" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="b in listBlokOptions" :key="b" :value="b">{{ b }}</option>
+                    </select>
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Kelas</span>
+                    <select v-model="filters.kelas" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="k in listKelasOptions" :key="k" :value="k">{{ k }}</option>
+                    </select>
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Tanggal dari</span>
+                    <input type="date" v-model="filters.tanggalDari" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Tanggal sampai</span>
+                    <input type="date" v-model="filters.tanggalSampai" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </label>
+                <div class="flex flex-col justify-end gap-1">
+                    <input type="text" v-model="filters.search" placeholder="Cari NPM / Nama..." class="px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                    <button @click="resetFilters" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 text-left">Reset filter</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <p class="text-xs text-slate-500 font-medium">Mahasiswa</p>
+                <p class="text-2xl font-bold text-slate-800">{{ stats.totalSiswa }}</p>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <p class="text-xs text-slate-500 font-medium">Sesi</p>
+                <p class="text-2xl font-bold text-slate-800">{{ stats.totalSesi }}</p>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-4">
+                <p class="text-xs text-slate-500 font-medium">Total Presensi</p>
+                <p class="text-2xl font-bold text-slate-800">{{ stats.totalRecord }}</p>
+            </div>
+            <div class="bg-green-50 rounded-xl border border-green-200 p-4">
+                <p class="text-xs text-green-600 font-medium">Hadir (H)</p>
+                <p class="text-2xl font-bold text-green-700">{{ stats.hadir }} <span class="text-sm font-semibold">({{ stats.pctHadir }}%)</span></p>
+            </div>
+            <div class="bg-yellow-50 rounded-xl border border-yellow-200 p-4">
+                <p class="text-xs text-yellow-600 font-medium">Telat (L)</p>
+                <p class="text-2xl font-bold text-yellow-700">{{ stats.telat }} <span class="text-sm font-semibold">({{ stats.pctTelat }}%)</span></p>
+            </div>
+            <div class="bg-red-50 rounded-xl border border-red-200 p-4">
+                <p class="text-xs text-red-600 font-medium">Izin (I)</p>
+                <p class="text-2xl font-bold text-red-700">{{ stats.izin }} <span class="text-sm font-semibold">({{ stats.pctIzin }}%)</span></p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
+            <div class="bg-blue-50 rounded-xl border border-blue-200 p-4">
+                <p class="text-xs text-blue-600 font-medium">Sel Ditambah Manual</p>
+                <p class="text-2xl font-bold text-blue-700">{{ koreksiSummary.ditambahManual }}</p>
+            </div>
+            <div class="bg-orange-50 rounded-xl border border-orange-200 p-4">
+                <p class="text-xs text-orange-600 font-medium">Sel Diperbaiki (Moodle → Manual)</p>
+                <p class="text-2xl font-bold text-orange-700">{{ koreksiSummary.diperbaiki }}</p>
+            </div>
+            <div class="bg-slate-50 rounded-xl border border-slate-200 p-4">
+                <p class="text-xs text-slate-500 font-medium">Sel Belum Sinkron</p>
+                <p class="text-2xl font-bold text-slate-700">{{ koreksiSummary.belumSinkron }}</p>
+            </div>
+        </div>
+
+        <div class="grid lg:grid-cols-2 gap-4 mb-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <h3 class="font-semibold text-slate-700 mb-3">Kehadiran per Sesi</h3>
+                <div class="h-64"><canvas ref="chartBar"></canvas></div>
+            </div>
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <h3 class="font-semibold text-slate-700 mb-3">Distribusi Status</h3>
+                <div class="h-64"><canvas ref="chartDonut"></canvas></div>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 mb-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h3 class="font-semibold text-slate-700">Matriks Presensi</h3>
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex gap-2">
+                        <button @click="exportMatrix" class="px-3 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition">Export Matriks (.xlsx)</button>
+                        <button @click="exportSummary" class="px-3 py-2 bg-slate-700 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition">Export Ringkasan (.xlsx)</button>
+                    </div>
+                    <div class="flex flex-wrap gap-2 text-xs">
+                    <span class="px-2 py-1 rounded bg-green-100 text-green-700 font-medium">H = Hadir</span>
+                    <span class="px-2 py-1 rounded bg-yellow-100 text-yellow-700 font-medium">L = Telat</span>
+                    <span class="px-2 py-1 rounded bg-red-100 text-red-700 font-medium">I = Izin</span>
+                    <span class="px-2 py-1 rounded bg-[#c6dcff] text-blue-800 font-medium">Manual (Database Admin)</span>
+                    <span class="px-2 py-1 rounded border border-blue-500 text-blue-700 font-medium">Sudah Sinkron</span>
+                    <span class="px-2 py-1 rounded border-2 border-dashed border-blue-300 text-blue-700 font-medium">Belum Sinkron</span>
+                    <span class="px-2 py-1 rounded border-2 border-dashed border-orange-500 text-orange-600 font-medium">Koreksi manual: Moodle → nilai manual</span>
+                </div>
+            </div>
+            </div>
+            <div class="overflow-auto max-h-[520px] rounded-xl border border-slate-200">
+                <table class="w-full text-sm whitespace-nowrap">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-600">
+                            <th class="sticky-head sticky-col bg-slate-100 px-3 py-2 text-left font-semibold min-w-[180px]">NPM / Nama / Kelas</th>
+                            <th v-for="s in filtered.sessions" :key="s.key" class="sticky-head px-2 py-2 text-center font-semibold text-slate-700 min-w-[110px]" :title="s.label">{{ formatKey(s.key) }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in filtered.matrix" :key="row.npm" class="border-t border-slate-100 hover:bg-slate-50">
+                            <td class="sticky-col bg-white px-3 py-1.5">
+                                <div class="font-semibold text-slate-800">{{ row.npm }}</div>
+                                <div class="text-xs text-slate-500">{{ row.nama }}<span v-if="row.kelas"> · {{ row.kelas }}</span></div>
+                            </td>
+                            <td v-for="cell in row.cells" :key="cell.key" class="px-2 py-1.5 text-center">
+                                <span :class="cellClass(cell)" :title="cellTitle(cell)">
+                                    <template v-if="cell.perbaikan">
+                                        <span class="line-through opacity-60">{{ cell.status }}</span>
+                                        <span>{{ cell.statusManual }}*</span>
+                                    </template>
+                                    <template v-else>{{ cell.status || '' }}</template>
+                                    <svg v-if="cell.synced" class="w-3 h-3 text-blue-600 -mt-3 -ml-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"></path></svg>
+                                </span>
+                            </td>
+                        </tr>
+                        <tr v-if="!filtered.matrix.length" class="border-t border-slate-100">
+                            <td colspan="99" class="px-3 py-6 text-center text-slate-400">Tidak ada data dengan filter ini.</td>
+                        </tr>
+                    </tbody>
+                    <tfoot v-if="filtered.matrix.length">
+                        <tr class="bg-slate-50 text-slate-600 font-semibold">
+                            <td class="sticky-col bg-slate-50 px-3 py-2">Total H/L/I</td>
+                            <td v-for="ps in stats.perSesi" :key="ps.key" class="px-2 py-2 text-center text-xs">
+                                H:{{ ps.H }}<br>L:{{ ps.L }}<br>I:{{ ps.I }}
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </template>
+
+    <template v-if="tab === 'perbandingan'">
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 mb-6">
+            <h2 class="font-semibold text-slate-700 mb-3">Filter Perbandingan</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Angkatan</span>
+                    <select v-model="filters.angkatan" @change="onAngkatanChange" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="a in listAngkatan" :key="a" :value="a">{{ a }}</option>
+                    </select>
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Blok</span>
+                    <select v-model="filters.blok" @change="onBlokChange" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="b in listBlokOptions" :key="b" :value="b">{{ b }}</option>
+                    </select>
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Kelas</span>
+                    <select v-model="filters.kelas" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="k in perbandinganKelasOptions" :key="k" :value="k">{{ k }}</option>
+                    </select>
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Tanggal dari</span>
+                    <input type="date" v-model="filters.tanggalDari" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Tanggal sampai</span>
+                    <input type="date" v-model="filters.tanggalSampai" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </label>
+            </div>
+            <p v-if="!filters.blok || !filters.kelas" class="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Pilih Blok dan Kelas untuk membandingkan data Moodle (kiri) dengan index.html (kanan).
+            </p>
+        </div>
+
+        <div v-if="filters.blok && filters.kelas">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h3 class="font-semibold text-slate-700">Perbandingan {{ filters.blok }} — {{ filters.kelas }}<span v-if="filters.angkatan"> (Angkatan {{ filters.angkatan }})</span></h3>
+                <button @click="exportPerbandingan" class="px-3 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition">Export Perbandingan (.xlsx)</button>
+            </div>
+            <div class="grid lg:grid-cols-2 gap-4">
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+                    <h4 class="font-semibold text-slate-700 mb-2 text-sm">Moodle (kiri)</h4>
+                    <div class="overflow-auto max-h-[520px] rounded-xl border border-slate-200">
+                        <table class="w-full text-sm whitespace-nowrap">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600">
+                                    <th class="sticky-head sticky-col bg-slate-100 px-3 py-2 text-left font-semibold min-w-[180px]">NPM / Nama / Kelas</th>
+                                    <th v-for="s in perbandingan.sessions" :key="s.key" class="sticky-head px-2 py-2 text-center font-semibold text-slate-700 min-w-[110px]" :title="s.label">{{ formatKey(s.key) }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="row in perbandingan.baris" :key="row.npm" class="border-t border-slate-100 hover:bg-slate-50">
+                                    <td class="sticky-col bg-white px-3 py-1.5">
+                                        <div class="font-semibold text-slate-800">{{ row.npm }}</div>
+                                        <div class="text-xs text-slate-500">{{ row.nama }}<span v-if="row.kelas"> · {{ row.kelas }}</span></div>
+                                    </td>
+                                    <td v-for="s in perbandingan.sessions" :key="s.key" class="px-2 py-1.5 text-center">
+                                        <span :class="row.moodle[s.key] === 'H' ? 'bg-green-100 text-green-700' : row.moodle[s.key] === 'L' ? 'bg-yellow-100 text-yellow-700' : row.moodle[s.key] === 'I' ? 'bg-red-100 text-red-700' : 'bg-slate-50 text-slate-300'" class="inline-flex items-center justify-center h-8 w-8 rounded-md text-xs font-bold">{{ row.moodle[s.key] || '' }}</span>
+                                    </td>
+                                </tr>
+                                <tr v-if="!perbandingan.baris.length" class="border-t border-slate-100">
+                                    <td colspan="99" class="px-3 py-6 text-center text-slate-400">Tidak ada data Moodle untuk blok/kelas ini.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+                    <h4 class="font-semibold text-slate-700 mb-2 text-sm">index.html (kanan)</h4>
+                    <div class="overflow-auto max-h-[520px] rounded-xl border border-slate-200">
+                        <table class="w-full text-sm whitespace-nowrap">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600">
+                                    <th class="sticky-head sticky-col bg-slate-100 px-3 py-2 text-left font-semibold min-w-[180px]">Indikator</th>
+                                    <th v-for="s in perbandingan.sessions" :key="s.key" class="sticky-head px-2 py-2 text-center font-semibold text-slate-700 min-w-[110px]" :title="s.label">{{ formatKey(s.key) }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="row in perbandingan.baris" :key="row.npm" class="border-t border-slate-100 hover:bg-slate-50">
+                                    <td class="sticky-col bg-white px-3 py-1.5">
+                                        <span :class="indicatorBadge(row.indicator)" :title="indicatorTitle(row.indicator)" class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold">{{ indicatorLabel(row.indicator) }}</span>
+                                    </td>
+                                    <td v-for="s in perbandingan.sessions" :key="s.key" class="px-2 py-1.5 text-center">
+                                        <span :class="row.manual[s.key] === 'H' ? 'bg-green-100 text-green-700' : row.manual[s.key] === 'L' ? 'bg-yellow-100 text-yellow-700' : row.manual[s.key] === 'I' ? 'bg-red-100 text-red-700' : 'bg-slate-50 text-slate-300'" class="inline-flex items-center justify-center h-8 w-8 rounded-md text-xs font-bold">{{ row.manual[s.key] || '' }}</span>
+                                    </td>
+                                </tr>
+                                <tr v-if="!perbandingan.baris.length" class="border-t border-slate-100">
+                                    <td colspan="99" class="px-3 py-6 text-center text-slate-400">Tidak ada data untuk blok/kelas ini.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <template v-if="tab === 'riwayat'">
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 mb-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h2 class="font-semibold text-slate-700">Riwayat Laporan Manual (index.html)</h2>
+                <div class="flex items-center gap-2 text-xs">
+                    <span class="bg-indigo-50 text-indigo-700 font-semibold px-3 py-1 rounded-full">{{ riwayat.length }} catatan</span>
+                    <span class="bg-slate-100 text-slate-600 font-semibold px-3 py-1 rounded-full">{{ riwayatDistinct }} orang melapor</span>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Angkatan</span>
+                    <select v-model="filters.angkatan" @change="onAngkatanChange" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="a in listAngkatan" :key="a" :value="a">{{ a }}</option>
+                    </select>
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Blok</span>
+                    <select v-model="filters.blok" @change="onBlokChange" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="b in listBlokOptions" :key="b" :value="b">{{ b }}</option>
+                    </select>
+                </label>
+                <label class="block">
+                    <span class="text-xs font-semibold text-slate-600">Kelas</span>
+                    <select v-model="filters.kelas" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 text-sm rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="">Semua</option>
+                        <option v-for="k in listKelasRiwayat" :key="k" :value="k">{{ k }}</option>
+                    </select>
+                </label>
+            </div>
+            <div class="overflow-auto max-h-[560px] rounded-xl border border-slate-200">
+                <table class="w-full text-sm whitespace-nowrap">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-600">
+                            <th class="px-3 py-2 text-left font-semibold">NPM</th>
+                            <th class="px-3 py-2 text-left font-semibold">Nama</th>
+                            <th class="px-3 py-2 text-left font-semibold">Angkatan</th>
+                            <th class="px-3 py-2 text-left font-semibold">Blok</th>
+                            <th class="px-3 py-2 text-left font-semibold">Kelas</th>
+                            <th class="px-3 py-2 text-left font-semibold">Sesi (Tanggal & Waktu)</th>
+                            <th class="px-3 py-2 text-center font-semibold">Status</th>
+                            <th class="px-3 py-2 text-left font-semibold">Keterangan</th>
+                            <th class="px-3 py-2 text-left font-semibold">Status Sinkron</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="(m, i) in riwayat" :key="i" class="border-t border-slate-100 hover:bg-slate-50">
+                            <td class="px-3 py-2 font-medium">{{ m.npm }}</td>
+                            <td class="px-3 py-2">{{ m.nama }}</td>
+                            <td class="px-3 py-2">{{ m.angkatan }}</td>
+                            <td class="px-3 py-2">{{ m.blok }}</td>
+                            <td class="px-3 py-2">{{ m.kelas }}</td>
+                            <td class="px-3 py-2">{{ formatKey(m.tanggalKey) }}</td>
+                            <td class="px-3 py-2 text-center">
+                                <span :class="statusBadge(m.status)" class="px-2 py-0.5 rounded-full font-semibold">{{ m.status }}</span>
+                            </td>
+                            <td class="px-3 py-2 text-slate-500 max-w-[200px] truncate" :title="m.keterangan">{{ m.keterangan }}</td>
+                            <td class="px-3 py-2">
+                                <span :class="m.statusSinkron === 'Berhasil Sinkron' ? 'text-blue-700 font-medium' : 'text-amber-600 font-medium'">{{ m.statusSinkron }}</span>
+                            </td>
+                        </tr>
+                        <tr v-if="!riwayat.length" class="border-t border-slate-100">
+                            <td colspan="9" class="px-3 py-6 text-center text-slate-400">Belum ada laporan manual untuk filter ini.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </template>
+
+    <template v-if="tab === 'bantuan'">
+
+        <div class="grid lg:grid-cols-2 gap-4 mb-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-semibold text-slate-700">Data Manual (Database Admin)</h3>
+                    <span class="text-xs bg-indigo-50 text-indigo-700 font-semibold px-3 py-1 rounded-full">{{ countManualDistinct }} orang melapor</span>
+                </div>
+                <p class="text-xs text-slate-500 mb-3">Catatan dari input manual di index.html ({{ countManual.length }} catatan).</p>
+                <div class="overflow-auto max-h-[420px] rounded-xl border border-slate-200">
+                    <table class="w-full text-xs whitespace-nowrap">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600">
+                                <th class="px-3 py-2 text-left font-semibold">NPM</th>
+                                <th class="px-3 py-2 text-left font-semibold">Nama</th>
+                                <th class="px-3 py-2 text-left font-semibold">Kelas</th>
+                                <th class="px-3 py-2 text-left font-semibold">Tanggal</th>
+                                <th class="px-3 py-2 text-center font-semibold">Status</th>
+                                <th class="px-3 py-2 text-left font-semibold">Keterangan</th>
+                                <th class="px-3 py-2 text-left font-semibold">Sinkron</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="(m, i) in countManual" :key="i" class="border-t border-slate-100">
+                                <td class="px-3 py-1.5 font-medium">{{ m.npm }}</td>
+                                <td class="px-3 py-1.5">{{ m.nama }}</td>
+                                <td class="px-3 py-1.5">{{ m.kelas }}</td>
+                                <td class="px-3 py-1.5">{{ m.tanggalKey }}</td>
+                                <td class="px-3 py-1.5 text-center">
+                                    <span :class="statusBadge(m.status)" class="px-2 py-0.5 rounded-full font-semibold">{{ m.status }}</span>
+                                </td>
+                                <td class="px-3 py-1.5 text-slate-500 max-w-[160px] truncate">{{ m.keterangan }}</td>
+                                <td class="px-3 py-1.5">
+                                    <span :class="m.statusSinkron === 'Berhasil Sinkron' ? 'text-blue-700 font-medium' : 'text-amber-600 font-medium'">{{ m.statusSinkron }}</span>
+                                </td>
+                            </tr>
+                            <tr v-if="!countManual.length"><td colspan="7" class="px-3 py-6 text-center text-slate-400">Belum ada catatan manual.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <h3 class="font-semibold text-slate-700 mb-3">Data Moodle ({{ sourceLabel }})</h3>
+                <p class="text-xs text-slate-500 mb-3">
+                    {{ sourceSessions.length }} sesi, {{ countNpm(sourceRecords) }} mahasiswa terdeteksi.
+                </p>
+                <div class="overflow-auto rounded-xl border border-slate-200 mb-4">
+                    <table class="w-full text-xs">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600">
+                                <th class="px-3 py-2 text-left font-semibold">Kelas</th>
+                                <th class="px-3 py-2 text-center font-semibold">Mahasiswa di Excel</th>
+                                <th class="px-3 py-2 text-center font-semibold">Sudah Melapor Manual</th>
+                                <th class="px-3 py-2 text-center font-semibold">Belum Melapor</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="k in perKelasStats" :key="k.kelas" class="border-t border-slate-100">
+                                <td class="px-3 py-2 font-medium">{{ k.kelas || '-' }}</td>
+                                <td class="px-3 py-2 text-center">{{ k.diExcel }}</td>
+                                <td class="px-3 py-2 text-center text-green-700">{{ k.melapor }}</td>
+                                <td class="px-3 py-2 text-center text-red-600 font-medium">{{ k.belum }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <h4 class="text-sm font-semibold text-slate-700 mb-2">Belum Melapor (ada di Excel, belum ada di Database Admin)</h4>
+                <div class="max-h-[200px] overflow-auto rounded-xl border border-slate-200 mb-4">
+                    <table class="w-full text-xs">
+                        <thead><tr class="bg-slate-100 text-slate-600"><th class="px-3 py-1.5 text-left font-semibold">NPM</th><th class="px-3 py-1.5 text-left font-semibold">Nama</th><th class="px-3 py-1.5 text-left font-semibold">Kelas</th></tr></thead>
+                        <tbody>
+                            <tr v-for="s in belumMelaporList" :key="s.npm" class="border-t border-slate-100"><td class="px-3 py-1.5 font-medium">{{ s.npm }}</td><td class="px-3 py-1.5">{{ s.nama }}</td><td class="px-3 py-1.5">{{ s.kelas }}</td></tr>
+                            <tr v-if="!belumMelaporList.length"><td colspan="3" class="px-3 py-6 text-center text-slate-400">Semua sudah melapor.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <button @click="exportManual" class="px-3 py-2 bg-slate-700 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition">Export Data Manual (.xlsx)</button>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <h3 class="font-semibold text-slate-700 mb-3">Panduan Penggunaan</h3>
+            <ol class="list-decimal list-inside text-sm text-slate-600 space-y-2">
+                <li><b>Deploy:</b> pada App Script, Deploy &gt; New deployment &gt; Web app, lalu set "Who has access" menjadi <b>Anyone with Google account</b> agar email admin terdeteksi.</li>
+                <li><b>Daftar admin:</b> ubah konstanta <code>ADMIN_EMAILS</code> di <code>code.gs</code> dengan email admin yang berhak membuka dashboard.</li>
+                <li><b>Akses dashboard:</b> buka URL web app dengan tambahan <code>?page=dashboard</code>.</li>
+                <li><b>Rekap:</b> download Export Attendance dari Moodle (format Excel), upload di tab Rekap, lalu lihat matriks, statistik, grafik, dan export .xlsx.</li>
+                <li><b>Bandingkan sebelum/sesudah sinkron:</b> gunakan toggle "Upload Excel (baru)" vs "Sheet Moodle"; sel biru menandai data yang ditulis sinkronisasi.</li>
+                <li><b>Tab Bantuan:</b> lihat siapa yang sudah melapor manual dan siapa yang belum, per kelas.</li>
+            </ol>
+        </div>
+
+    </template>
+
+</div>
+<script id="presensi-logic">
+(function (scope) {
+    var PresensiLogic = {};
+
+    PresensiLogic.pad2 = function (n) { return n < 10 ? '0' + n : '' + n; };
+
+    PresensiLogic.parseMoodleDate = function (text) {
+        if (!text) return null;
+        if (text instanceof Date) {
+            var d = text;
+            var key = d.getFullYear() + '-' + PresensiLogic.pad2(d.getMonth() + 1) + '-' + PresensiLogic.pad2(d.getDate()) + 'T' + PresensiLogic.pad2(d.getHours()) + ':' + PresensiLogic.pad2(d.getMinutes());
+            return { key: key, label: key, date: d };
+        }
+        var s = text.toString().trim();
+        var m = s.match(/(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})\s+(\d{1,2})\.(\d{2})\s*(AM|PM)/i);
+        var day, mon, year, hour, min, ap;
+        if (m) {
+            day = m[1]; mon = m[2]; year = m[3]; hour = m[4]; min = m[5]; ap = m[6];
+        } else {
+            m = s.match(/([A-Za-z]+),?\s+(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4}),?\s+(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+            if (!m) return null;
+            day = m[2]; mon = m[3]; year = m[4]; hour = m[5]; min = m[6]; ap = m[7];
+        }
+        var months = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+        var dInt = parseInt(day, 10);
+        var monKey = mon.toLowerCase().slice(0, 3);
+        var yearInt = parseInt(year, 10);
+        var hourInt = parseInt(hour, 10);
+        var minInt = parseInt(min, 10);
+        var apU = ap.toUpperCase();
+        if (months[monKey] === undefined) return null;
+        if (apU === 'PM' && hourInt !== 12) hourInt += 12;
+        if (apU === 'AM' && hourInt === 12) hourInt = 0;
+        var key2 = yearInt + '-' + PresensiLogic.pad2(months[monKey] + 1) + '-' + PresensiLogic.pad2(dInt) + 'T' + PresensiLogic.pad2(hourInt) + ':' + PresensiLogic.pad2(minInt);
+        return { key: key2, label: s, date: new Date(yearInt, months[monKey], dInt, hourInt, minInt) };
+    };
+
+    PresensiLogic.statusToCode = function (text) {
+        if (text === undefined || text === null) return '';
+        var u = String(text).trim().toUpperCase();
+        if (!u) return '';
+        var f = u.charAt(0);
+        if (f === 'H' || f === 'P' || u.indexOf('PRESENT') === 0) return 'H';
+        if (f === 'L' || u.indexOf('LATE') === 0) return 'L';
+        if (f === 'I' || f === 'E' || u.indexOf('EXCUSED') === 0 || u.indexOf('IZIN') === 0) return 'I';
+        return '';
+    };
+
+    PresensiLogic.parseExcelData = function (rows) {
+        if (!rows || rows.length < 2) return { sessions: [], records: {} };
+        var headerRowIdx = -1;
+        var maxScan = Math.min(rows.length, 10);
+        for (var r = 0; r < maxScan; r++) {
+            var row = rows[r] || [];
+            var hasDate = false;
+            for (var c = 0; c < row.length; c++) {
+                if (PresensiLogic.parseMoodleDate(row[c])) { hasDate = true; break; }
+            }
+            if (hasDate) { headerRowIdx = r; break; }
+        }
+        if (headerRowIdx === -1) {
+            for (var r2 = 0; r2 < maxScan; r2++) {
+                var row2 = rows[r2] || [];
+                for (var c2 = 0; c2 < row2.length; c2++) {
+                    var lab = String(row2[c2] || '').toString().trim().toLowerCase();
+                    if (lab.indexOf('id number') !== -1 || lab.indexOf('npm') !== -1 || lab.indexOf('last name') !== -1) { headerRowIdx = r2; break; }
+                }
+                if (headerRowIdx !== -1) break;
+            }
+        }
+        if (headerRowIdx === -1) return { sessions: [], records: {} };
+        var header = rows[headerRowIdx] || [];
+        var npmCol = -1;
+        for (var cc = 0; cc < header.length; cc++) {
+            var hl = String(header[cc] || '').toString().trim().toLowerCase();
+            if (hl === 'id number' || hl === 'npm' || hl === 'nim' || hl === 'nrp' || hl.indexOf('id number') !== -1) { npmCol = cc; break; }
+        }
+        if (npmCol === -1) npmCol = 0;
+        var kelasCol = -1;
+        var firstCol = -1;
+        var lastColName = -1;
+        for (var cc = 0; cc < header.length; cc++) {
+            if (cc === npmCol) continue;
+            var kl = String(header[cc] || '').toString().trim().toLowerCase();
+            if (kl.indexOf('groups') !== -1 || kl.indexOf('kelas') !== -1) { if (kelasCol === -1) kelasCol = cc; }
+            if (kl === 'first name') { firstCol = cc; }
+            if (kl === 'last name') { lastColName = cc; }
+        }
+        var sessions = [];
+        var colToKey = {};
+        for (var c = 0; c < header.length; c++) {
+            if (c === npmCol) continue;
+            var h = header[c];
+            if (h === undefined || h === null || String(h).trim() === '') continue;
+            var parsed = PresensiLogic.parseMoodleDate(h);
+            if (!parsed) continue;
+            var key = parsed.key;
+            colToKey[c] = key;
+            sessions.push({ key: key, label: String(h).trim() });
+        }
+        if (!sessions.length) return { sessions: [], records: {} };
+        var records = {};
+        var kelasByNpm = {};
+        var namaByNpm = {};
+        for (var r = headerRowIdx + 1; r < rows.length; r++) {
+            var row = rows[r] || [];
+            var npm = row[npmCol] !== undefined && row[npmCol] !== null ? String(row[npmCol]).trim() : '';
+            if (!npm) continue;
+            var perNpm = {};
+            for (var cc2 = 0; cc2 < row.length; cc2++) {
+                if (cc2 === npmCol) continue;
+                var key2 = colToKey[cc2];
+                if (!key2) continue;
+                var code = PresensiLogic.statusToCode(row[cc2]);
+                if (code) perNpm[key2] = code;
+            }
+            if (kelasCol !== -1) {
+                var kk = row[kelasCol] !== undefined && row[kelasCol] !== null ? String(row[kelasCol]).trim() : '';
+                if (kk) kelasByNpm[npm] = kk;
+            }
+            if (firstCol !== -1 || lastColName !== -1) {
+                var fn = firstCol !== -1 && row[firstCol] !== undefined && row[firstCol] !== null ? String(row[firstCol]).trim() : '';
+                var ln = lastColName !== -1 && row[lastColName] !== undefined && row[lastColName] !== null ? String(row[lastColName]).trim() : '';
+                var nm = (fn ? fn + ' ' : '') + ln;
+                nm = nm.trim();
+                if (nm) namaByNpm[npm] = nm;
+            }
+            if (Object.keys(perNpm).length) records[npm] = perNpm;
+        }
+        return { sessions: sessions, records: records, kelasByNpm: kelasByNpm, namaByNpm: namaByNpm };
+    };
+
+    PresensiLogic.buildMoodleSheetData = function (sessionsRaw, recordsByCol, syncedCells, kelasByNpm, namaByNpm) {
+        var sessions = [];
+        var colToKey = {};
+        sessionsRaw.forEach(function (h, idx) {
+            var parsed = PresensiLogic.parseMoodleDate(h);
+            if (!parsed) return;
+            var key = parsed.key;
+            colToKey[idx + 1] = key;
+            sessions.push({ key: key, label: h });
+        });
+        var records = {};
+        var synced = new Set();
+        Object.keys(recordsByCol || {}).forEach(function (npm) {
+            records[npm] = {};
+            Object.keys(recordsByCol[npm]).forEach(function (c) {
+                var key = colToKey[c];
+                if (!key) return;
+                records[npm][key] = recordsByCol[npm][c];
+                if ((syncedCells || []).indexOf(npm + '|' + c) !== -1) synced.add(npm + '|' + key);
+            });
+        });
+        return { sessions: sessions, records: records, synced: synced, kelasByNpm: kelasByNpm || {}, namaByNpm: namaByNpm || {} };
+    };
+
+    PresensiLogic.statusManualToCode = function (status) {
+        var x = (status || '').trim().toLowerCase();
+        if (x === 'late') return 'L';
+        if (x === 'excused' || x === 'izin') return 'I';
+        return 'H';
+    };
+
+    PresensiLogic.mergeData = function (input) {
+        var sessions = input.sessions || [];
+        var records = input.records || {};
+        var synced = input.synced || new Set();
+        var manualRecords = input.manualRecords || [];
+        var kelasByNpm = input.kelasByNpm || {};
+        var namaByNpm = input.namaByNpm || {};
+        var manualByNpm = {};
+        manualRecords.forEach(function (m) {
+            if (!m.tanggalKey) return;
+            if (!manualByNpm[m.npm]) manualByNpm[m.npm] = [];
+            manualByNpm[m.npm].push(m);
+        });
+        var sessionKeys = [];
+        var sessionSet = {};
+        sessions.forEach(function (s) {
+            if (!sessionSet[s.key]) { sessionSet[s.key] = s; sessionKeys.push(s.key); }
+        });
+        manualRecords.forEach(function (m) {
+            if (!m.tanggalKey || sessionSet[m.tanggalKey]) return;
+            sessionSet[m.tanggalKey] = { key: m.tanggalKey, label: m.tanggalKey };
+            sessionKeys.push(m.tanggalKey);
+        });
+        sessionKeys.sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+        var npmSet = new Set(Object.keys(records));
+        manualRecords.forEach(function (m) { if (m.npm) npmSet.add(m.npm); });
+        var matrix = Array.from(npmSet).map(function (npm) {
+            var manFirst = manualByNpm[npm] && manualByNpm[npm][0];
+            var nama = namaByNpm[npm] || (manFirst && manFirst.nama) || '';
+            var kelas = kelasByNpm[npm] || (manFirst && manFirst.kelas) || '';
+            var angkatan = manFirst ? (manFirst.angkatan || '') : '';
+            var blok = manFirst ? (manFirst.blok || '') : '';
+            var cells = sessionKeys.map(function (key) {
+                var moodleStatus = (records[npm] && records[npm][key]) || null;
+                var manualList = manualByNpm[npm] || [];
+                var manual = null;
+                for (var i = 0; i < manualList.length; i++) {
+                    if (manualList[i].tanggalKey === key) { manual = manualList[i]; break; }
+                }
+                var sel = { key: key, status: '', source: '', synced: false, keterangan: '', perbaikan: false, statusManual: '' };
+                if (moodleStatus) {
+                    sel.status = moodleStatus;
+                    sel.source = 'moodle';
+                    if (synced.has(npm + '|' + key)) sel.synced = true;
+                }
+                if (manual) {
+                    sel.keterangan = manual.keterangan || '';
+                    if (manual.statusSinkron === 'Berhasil Sinkron') sel.synced = true;
+                    if (!moodleStatus) {
+                        sel.status = PresensiLogic.statusManualToCode(manual.status);
+                        sel.source = 'manual';
+                    } else if (manual.statusSinkron !== 'Berhasil Sinkron') {
+                        sel.perbaikan = true;
+                        sel.statusManual = PresensiLogic.statusManualToCode(manual.status);
+                    }
+                }
+                return sel;
+            });
+            return { npm: npm, nama: nama, kelas: kelas, angkatan: angkatan, blok: blok, cells: cells };
+        });
+        matrix.sort(function (a, b) { return a.npm < b.npm ? -1 : a.npm > b.npm ? 1 : 0; });
+        var sourceNpms = new Set(Object.keys(records || {}));
+        return {
+            sessions: sessionKeys.map(function (k) { return sessionSet[k]; }),
+            matrix: matrix,
+            sourceNpms: sourceNpms,
+            kelasByNpmSource: kelasByNpm,
+            namaByNpmSource: namaByNpm
+        };
+    };
+
+    PresensiLogic.computeKoreksiSummary = function (matrix) {
+        var ditambahManual = 0, diperbaiki = 0, belumSinkron = 0;
+        (matrix || []).forEach(function (row) {
+            row.cells.forEach(function (c) {
+                if (c.source === 'manual') {
+                    ditambahManual++;
+                    if (!c.synced) belumSinkron++;
+                }
+                if (c.perbaikan) diperbaiki++;
+            });
+        });
+        return { ditambahManual: ditambahManual, diperbaiki: diperbaiki, belumSinkron: belumSinkron };
+    };
+
+    PresensiLogic.buildPerbandingan = function (merged, sourceRecords, manualRecords, filters) {
+        filters = filters || {};
+        var sessions = merged.sessions || [];
+        if (filters.tanggalDari || filters.tanggalSampai) {
+            sessions = sessions.filter(function (s) {
+                if (filters.tanggalDari && s.key < filters.tanggalDari + 'T00:00') return false;
+                if (filters.tanggalSampai && s.key > filters.tanggalSampai + 'T23:59') return false;
+                return true;
+            });
+        }
+        var siswaByNpm = {};
+        (merged.matrix || []).forEach(function (r) { siswaByNpm[r.npm] = r; });
+        var manualByNpm = {};
+        (manualRecords || []).forEach(function (m) {
+            if (!m.npm) return;
+            if (!manualByNpm[m.npm]) manualByNpm[m.npm] = [];
+            manualByNpm[m.npm].push(m);
+        });
+        sourceRecords = sourceRecords || {};
+        var baris = [];
+        (merged.sourceNpms || new Set()).forEach(function (npm) {
+            var sis = siswaByNpm[npm];
+            var manList = manualByNpm[npm] || [];
+            var man = manList.length ? manList[0] : null;
+            var srcKelas = merged.kelasByNpmSource[npm] || (sis && sis.kelas) || (man && man.kelas) || '';
+            var srcBlok = (sis && sis.blok) || (man && man.blok) || '';
+            if (filters.blok && srcBlok !== filters.blok) return;
+            if (filters.kelas && srcKelas !== filters.kelas) return;
+            var moodle = {};
+            var manual = {};
+            sessions.forEach(function (s) {
+                moodle[s.key] = (sourceRecords[npm] && sourceRecords[npm][s.key]) || '';
+                var rec = null;
+                for (var i = 0; i < manList.length; i++) {
+                    if (manList[i].tanggalKey === s.key) { rec = manList[i]; break; }
+                }
+                manual[s.key] = rec ? PresensiLogic.statusToCode(rec.status) : '';
+            });
+            var indicator = 'belum';
+            if (man) {
+                var mBlok = man.blok || srcBlok;
+                var mKelas = man.kelas || srcKelas;
+                indicator = (mBlok === srcBlok && mKelas === srcKelas) ? 'cocok' : 'beda';
+            }
+            baris.push({
+                npm: npm,
+                nama: (sis && sis.nama) || (man && man.nama) || '',
+                kelas: srcKelas,
+                blok: srcBlok,
+                indicator: indicator,
+                moodle: moodle,
+                manual: manual
+            });
+        });
+        baris.sort(function (a, b) { return a.npm < b.npm ? -1 : a.npm > b.npm ? 1 : 0; });
+        return { sessions: sessions, baris: baris };
+    };
+
+    PresensiLogic.applyFilters = function (merged, filters) {
+        var sessions = merged.sessions;
+        var matrix = merged.matrix;
+        if (filters.tanggalDari || filters.tanggalSampai) {
+            sessions = sessions.filter(function (s) {
+                if (filters.tanggalDari && s.key < filters.tanggalDari + 'T00:00') return false;
+                if (filters.tanggalSampai && s.key > filters.tanggalSampai + 'T23:59') return false;
+                return true;
+            });
+            var keep = new Set(sessions.map(function (s) { return s.key; }));
+            matrix = matrix.map(function (row) {
+                return { npm: row.npm, nama: row.nama, kelas: row.kelas, angkatan: row.angkatan, blok: row.blok, cells: row.cells.filter(function (c) { return keep.has(c.key); }) };
+            });
+        }
+        if (filters.angkatan) matrix = matrix.filter(function (r) { return r.angkatan === filters.angkatan; });
+        if (filters.blok) matrix = matrix.filter(function (r) { return r.blok === filters.blok; });
+        if (filters.kelas) matrix = matrix.filter(function (r) { return r.kelas === filters.kelas; });
+        var q = (filters.search || '').trim().toLowerCase();
+        if (q) matrix = matrix.filter(function (r) {
+            return r.npm.toLowerCase().indexOf(q) !== -1 || r.nama.toLowerCase().indexOf(q) !== -1;
+        });
+        return { sessions: sessions, matrix: matrix };
+    };
+
+    PresensiLogic.filterManualRecords = function (records, filters) {
+        filters = filters || {};
+        var q = (filters.search || '').trim().toLowerCase();
+        var hasil = (records || []).filter(function (m) {
+            if (filters.angkatan && m.angkatan !== filters.angkatan) return false;
+            if (filters.blok && m.blok !== filters.blok) return false;
+            if (filters.kelas && m.kelas !== filters.kelas) return false;
+            if (q && m.npm.toLowerCase().indexOf(q) === -1 && (m.nama || '').toLowerCase().indexOf(q) === -1) return false;
+            return true;
+        });
+        hasil.sort(function (a, b) {
+            var ka = a.tanggalKey || '', kb = b.tanggalKey || '';
+            return ka < kb ? 1 : ka > kb ? -1 : 0;
+        });
+        return hasil;
+    };
+
+    PresensiLogic.computeStats = function (data) {
+        var sessions = data.sessions;
+        var matrix = data.matrix;
+        var perSesi = sessions.map(function (s) { return { key: s.key, label: s.label, H: 0, L: 0, I: 0, K: 0 }; });
+        var byKey = {};
+        perSesi.forEach(function (p) { byKey[p.key] = p; });
+        var H = 0, L = 0, I = 0, K = 0;
+        matrix.forEach(function (row) {
+            row.cells.forEach(function (c) {
+                if (c.status === 'H') { H++; byKey[c.key].H++; }
+                else if (c.status === 'L') { L++; byKey[c.key].L++; }
+                else if (c.status === 'I') { I++; byKey[c.key].I++; }
+                else K++;
+            });
+        });
+        var total = H + L + I;
+        var pct = function (x) { return total ? Math.round((x / total) * 100) : 0; };
+        return { totalSiswa: matrix.length, totalSesi: sessions.length, totalRecord: total, hadir: H, telat: L, izin: I, kosong: K, pctHadir: pct(H), pctTelat: pct(L), pctIzin: pct(I), perSesi: perSesi };
+    };
+
+    PresensiLogic.computeSummaryRows = function (matrix) {
+        return matrix.map(function (row) {
+            var H = 0, L = 0, I = 0;
+            row.cells.forEach(function (c) {
+                if (c.status === 'H') H++;
+                else if (c.status === 'L') L++;
+                else if (c.status === 'I') I++;
+            });
+            var total = H + L + I;
+            return { npm: row.npm, nama: row.nama, kelas: row.kelas, H: H, L: L, I: I, total: total, pct: total ? Math.round((H / total) * 100) : 0 };
+        });
+    };
+
+    scope.PresensiLogic = PresensiLogic;
+    if (typeof module !== 'undefined' && module.exports) module.exports = PresensiLogic;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script>
+    const { createApp } = Vue;
+
+    createApp({
+        data() {
+            return {
+                tab: 'hasil',
+                isFetching: true,
+                isGoogle: typeof google !== 'undefined',
+                emailUser: '',
+                manualRecords: [],
+                source: 'excel',
+                excel: { loaded: false, fileName: '', sessions: [], records: {}, kelasByNpm: {}, namaByNpm: {} },
+                moodle: { loaded: false, sessions: [], records: {}, synced: new Set(), kelasByNpm: {}, namaByNpm: {} },
+                loadingSheet: false,
+                uploading: false,
+                syncing: false,
+                syncResult: '',
+                error: '',
+                filters: { angkatan: '', blok: '', kelas: '', search: '', tanggalDari: '', tanggalSampai: '' },
+                charts: {}
+            };
+        },
+        computed: {
+            listAngkatan() {
+                return [...new Set(this.manualRecords.map(m => m.angkatan).filter(Boolean))];
+            },
+            listBlokOptions() {
+                return [...new Set(this.manualRecords.map(m => m.blok).filter(Boolean))];
+            },
+            listKelasOptions() {
+                const manualArr = this.manualRecords;
+                let arr = manualArr;
+                if (this.filters.angkatan) arr = arr.filter(m => m.angkatan === this.filters.angkatan);
+                if (this.filters.blok) arr = arr.filter(m => m.blok === this.filters.blok);
+                const manualKelas = new Set(arr.map(m => m.kelas).filter(Boolean));
+                if (!this.filters.angkatan && !this.filters.blok) {
+                    Object.values(this.sourceData.kelasByNpm || {}).forEach(k => { if (k) manualKelas.add(k); });
+                }
+                return [...manualKelas];
+            },
+            perbandinganKelasOptions() {
+                const s = new Set();
+                Object.values(this.sourceData.kelasByNpm || {}).forEach(k => { if (k) s.add(k); });
+                this.manualRecords.forEach(m => { if (m.kelas) s.add(m.kelas); });
+                return [...s];
+            },
+            sourceData() {
+                if (this.source === 'excel') return { sessions: this.excel.sessions, records: this.excel.records, synced: new Set(), kelasByNpm: this.excel.kelasByNpm, namaByNpm: this.excel.namaByNpm };
+                return { sessions: this.moodle.sessions, records: this.moodle.records, synced: this.moodle.synced, kelasByNpm: this.moodle.kelasByNpm, namaByNpm: this.moodle.namaByNpm };
+            },
+            merged() {
+                return PresensiLogic.mergeData({
+                    sessions: this.sourceData.sessions,
+                    records: this.sourceData.records,
+                    synced: this.sourceData.synced,
+                    kelasByNpm: this.sourceData.kelasByNpm,
+                    namaByNpm: this.sourceData.namaByNpm,
+                    manualRecords: this.manualRecords
+                });
+            },
+            filtered() {
+                return PresensiLogic.applyFilters(this.merged, this.filters);
+            },
+            perbandingan() {
+                return PresensiLogic.buildPerbandingan(this.merged, this.sourceData.records, this.manualRecords, this.filters);
+            },
+            koreksiSummary() {
+                return PresensiLogic.computeKoreksiSummary(this.merged.matrix);
+            },
+            stats() {
+                return PresensiLogic.computeStats(this.filtered);
+            },
+            summaryRows() {
+                return PresensiLogic.computeSummaryRows(this.filtered.matrix);
+            },
+            countManual() {
+                let recs = this.manualRecords;
+                if (this.filters.angkatan) recs = recs.filter(r => r.angkatan === this.filters.angkatan);
+                if (this.filters.blok) recs = recs.filter(r => r.blok === this.filters.blok);
+                if (this.filters.kelas) recs = recs.filter(r => r.kelas === this.filters.kelas);
+                return recs;
+            },
+            countManualDistinct() {
+                return new Set(this.countManual.map(r => r.npm)).size;
+            },
+            riwayat() {
+                return PresensiLogic.filterManualRecords(this.manualRecords, this.filters);
+            },
+            riwayatDistinct() {
+                return new Set(this.riwayat.map(r => r.npm)).size;
+            },
+            listKelasRiwayat() {
+                let arr = this.manualRecords;
+                if (this.filters.angkatan) arr = arr.filter(m => m.angkatan === this.filters.angkatan);
+                if (this.filters.blok) arr = arr.filter(m => m.blok === this.filters.blok);
+                return [...new Set(arr.map(m => m.kelas).filter(Boolean))];
+            },
+            sourceLabel() {
+                return this.source === 'excel' ? 'Upload Excel' : 'Sheet Moodle';
+            },
+            sourceSessions() {
+                return this.sourceData.sessions;
+            },
+            sourceRecords() {
+                return this.sourceData.records;
+            },
+            npmToSiswa() {
+                const map = {};
+                this.merged.matrix.forEach(s => { map[s.npm] = s; });
+                return map;
+            },
+            excelNpms() {
+                return new Set(Object.keys(this.sourceRecords));
+            },
+            manualNpms() {
+                return new Set(this.manualRecords.map(r => r.npm));
+            },
+            belumMelaporList() {
+                const list = [];
+                this.excelNpms.forEach(npm => {
+                    if (!this.manualNpms.has(npm) && this.npmToSiswa[npm]) list.push(this.npmToSiswa[npm]);
+                });
+                return list;
+            },
+            perKelasStats() {
+                const kelasSet = new Set([...Object.keys(this.npmToSiswa).map(n => this.npmToSiswa[n].kelas), ...this.manualRecords.map(r => r.kelas)]);
+                const hasil = [];
+                kelasSet.forEach(k => {
+                    const diExcel = new Set([...this.excelNpms].filter(n => this.npmToSiswa[n] && this.npmToSiswa[n].kelas === k));
+                    const melapor = new Set(this.manualRecords.filter(r => r.kelas === k).map(r => r.npm));
+                    hasil.push({ kelas: k, diExcel: diExcel.size, melapor: melapor.size, belum: diExcel.size - [...diExcel].filter(n => melapor.has(n)).length });
+                });
+                return hasil;
+            }
+        },
+        watch: {
+            filtered() {
+                this.$nextTick(() => this.renderCharts());
+            },
+            tab(newVal) {
+                if (newVal === 'hasil') this.$nextTick(() => this.renderCharts());
+            }
+        },
+        mounted() {
+            this.loadData();
+        },
+        methods: {
+            loadData() {
+                this.isFetching = true;
+                if (!this.isGoogle) {
+                    setTimeout(() => { this.setupMock(); this.isFetching = false; this.$nextTick(() => this.renderCharts()); }, 600);
+                    return;
+                }
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res.error) this.error = res.error;
+                        this.emailUser = res.emailUser || '';
+                        this.manualRecords = res.manualRecords || [];
+                        this.isFetching = false;
+                        this.$nextTick(() => this.renderCharts());
+                    })
+                    .withFailureHandler(err => {
+                        this.error = 'Gagal memuat data server: ' + err.message;
+                        this.isFetching = false;
+                    })
+                    .getDataRekap();
+            },
+            setupMock() {
+                this.manualRecords = [
+                    { npm: '20241002', nama: 'Siti Aminah', angkatan: '2024', blok: 'Cardiology', kelas: 'Kelas A', tanggalKey: '2026-03-05T13:00', status: 'Late', keterangan: 'ganti shift', statusSinkron: 'Belum Sinkron' },
+                    { npm: '20241001', nama: 'Budi Santoso', angkatan: '2024', blok: 'Cardiology', kelas: 'Kelas A', tanggalKey: '2026-03-05T13:00', status: 'Excused', keterangan: 'sakit', statusSinkron: 'Berhasil Sinkron' }
+                ];
+                this.excel = {
+                    loaded: true,
+                    fileName: 'contoh-moodle.xlsx',
+                    sessions: [
+                        { key: '2026-03-04T09:00', label: '4 Mar 2026 9.00AM' },
+                        { key: '2026-03-05T13:00', label: '5 Mar 2026 1.00PM' }
+                    ],
+                    records: {
+                        '20241001': { '2026-03-04T09:00': 'H', '2026-03-05T13:00': 'H' },
+                        '20241002': { '2026-03-04T09:00': 'H' },
+                        '20241003': { '2026-03-04T09:00': 'H' },
+                        '20251010': { '2026-03-04T09:00': 'I' }
+                    },
+                    kelasByNpm: {
+                        '20241001': 'Kelas A',
+                        '20241002': 'Kelas A',
+                        '20241003': 'Kelas B',
+                        '20251010': 'Kelas C'
+                    },
+                    namaByNpm: {
+                        '20241001': 'Budi Santoso',
+                        '20241002': 'Siti Aminah',
+                        '20241003': 'Andi Wijaya',
+                        '20251010': 'Dewi Lestari'
+                    }
+                };
+            },
+            onFileChange(ev) {
+                const f = ev.target.files[0];
+                if (f) this.handleFile(f);
+            },
+            handleDrop(ev) {
+                const f = ev.dataTransfer.files[0];
+                if (f) this.handleFile(f);
+            },
+            handleFile(file) {
+                this.uploading = true;
+                this.error = '';
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+                        const ws = wb.Sheets[wb.SheetNames[0]];
+                        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+                        const parsed = PresensiLogic.parseExcelData(rows);
+                        if (parsed.sessions.length === 0) {
+                            this.excel = { loaded: false, fileName: '', sessions: [], records: {} };
+                            this.error = 'File tidak valid: tidak ditemukan sesi presensi. Pastikan file berisi baris header tanggal sesi Moodle (mis. "4 Mar 2026 9.00AM").';
+                        } else {
+                            this.excel = { loaded: true, fileName: file.name, sessions: parsed.sessions, records: parsed.records, kelasByNpm: parsed.kelasByNpm || {}, namaByNpm: parsed.namaByNpm || {} };
+                            this.source = 'excel';
+                        }
+                    } catch (err) {
+                        this.error = 'Gagal membaca file: ' + err.message;
+                    }
+                    this.uploading = false;
+                };
+                reader.readAsArrayBuffer(file);
+            },
+            loadMoodleSheet() {
+                this.loadingSheet = true;
+                this.error = '';
+                if (!this.isGoogle) {
+                    setTimeout(() => {
+                        this.moodle = PresensiLogic.buildMoodleSheetData(
+                            ['4 Mar 2026 9.00AM', '5 Mar 2026 1.00PM'],
+                            { '20241001': { 1: 'H', 2: 'L' }, '20241002': { 1: 'I' } },
+                            ['20241001|1'],
+                            { '20241001': 'Kelas A', '20241002': 'Kelas A' },
+                            { '20241001': 'Budi Santoso', '20241002': 'Siti Aminah' }
+                        );
+                        this.loadingSheet = false;
+                        this.source = 'moodle';
+                    }, 600);
+                    return;
+                }
+                google.script.run
+                    .withSuccessHandler(res => {
+                        if (res.error) { this.error = res.error; this.loadingSheet = false; return; }
+                        const kelasByNpm = {};
+                        if (res.kelas) Object.keys(res.records || {}).forEach(n => { kelasByNpm[n] = res.kelas; });
+                        this.moodle = PresensiLogic.buildMoodleSheetData(res.sessionsRaw || [], res.records || {}, res.syncedCells || [], kelasByNpm, res.namaByNpm || {});
+                        this.moodle.loaded = true;
+                        this.source = 'moodle';
+                        this.loadingSheet = false;
+                    })
+                    .withFailureHandler(err => {
+                        this.error = err.message;
+                        this.loadingSheet = false;
+                    })
+                    .getDataMoodleSheet();
+            },
+            jalankanSinkronisasi() {
+                if (this.syncing) return;
+                if (!confirm('Sinkronkan semua data manual (Belum Sinkron) ke Sheet Moodle? Data yang sudah sinkron tidak diubah.')) return;
+                this.syncing = true;
+                this.syncResult = '';
+                if (!this.isGoogle) {
+                    setTimeout(() => {
+                        this.syncing = false;
+                        this.syncResult = { status: 'success', message: 'Mode preview: sinkronisasi disimulasikan. 1 data berhasil disinkronkan.' };
+                    }, 600);
+                    return;
+                }
+                google.script.run
+                    .withSuccessHandler(res => {
+                        this.syncing = false;
+                        this.syncResult = res || { status: 'error', message: 'Tidak ada respons server.' };
+                        if (this.syncResult.status === 'success') {
+                            this.loadData();
+                            this.moodle.loaded = false;
+                        }
+                    })
+                    .withFailureHandler(err => {
+                        this.syncing = false;
+                        this.syncResult = { status: 'error', message: 'Gagal sinkronisasi: ' + err.message };
+                    })
+                    .sinkronisasiDariDashboard();
+            },
+            setSource(s) {
+                if (s === 'moodle' && !this.moodle.loaded) { this.loadMoodleSheet(); return; }
+                this.source = s;
+            },
+            resetFilters() {
+                this.filters = { angkatan: '', blok: '', kelas: '', search: '', tanggalDari: '', tanggalSampai: '' };
+            },
+            onAngkatanChange() {
+                this.filters.blok = '';
+                this.filters.kelas = '';
+            },
+            onBlokChange() {
+                this.filters.kelas = '';
+            },
+            countNpm(records) {
+                return Object.keys(records || {}).length;
+            },
+            formatKey(key) {
+                const m = String(key).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+                if (!m) return key;
+                const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+                return m[3] + ' ' + months[parseInt(m[2], 10) - 1] + ' ' + m[4] + ':' + m[5];
+            },
+            cellClass(cell) {
+                const base = ['inline-flex', 'items-center', 'justify-center', 'h-8', 'rounded-md', 'text-xs', 'font-bold', 'cursor-default', 'relative'];
+                if (cell.perbaikan) {
+                    base.push('min-w-[52px]', 'px-1', 'gap-0.5', 'bg-orange-50', 'outline-2', 'outline-dashed', 'outline-orange-500');
+                    base.push(cell.statusManual === 'H' ? 'text-green-700' : cell.statusManual === 'L' ? 'text-yellow-700' : 'text-red-700');
+                } else {
+                    base.push('w-8');
+                    if (cell.source === 'manual') {
+                        base.push('bg-[#c6dcff]');
+                        base.push(cell.status === 'H' ? 'text-green-700' : cell.status === 'L' ? 'text-yellow-700' : 'text-red-700');
+                        if (cell.synced) base.push('ring-1 ring-inset ring-blue-500');
+                        else base.push('border-2 border-dashed border-blue-300');
+                    } else if (cell.status) {
+                        base.push(cell.status === 'H' ? 'bg-green-100 text-green-700' : cell.status === 'L' ? 'bg-yellow-100 text-yellow-700' : 'bg-red-100 text-red-700');
+                    } else {
+                        base.push('bg-slate-50 text-slate-300');
+                    }
+                }
+                return base.join(' ');
+            },
+            cellTitle(cell) {
+                let s = cell.status || 'Kosong';
+                if (cell.perbaikan) {
+                    s = 'Moodle: ' + (cell.status || 'Kosong') + ' → Koreksi manual: ' + cell.statusManual + ' (Belum Sinkron)';
+                } else if (cell.source === 'manual') {
+                    s += ' | Manual (Database Admin)';
+                    s += cell.synced ? ' | Sudah Sinkron' : ' | Belum Sinkron';
+                } else if (cell.source === 'moodle') {
+                    s += ' | Moodle';
+                    if (cell.synced) s += ' | Ditulis Sinkronisasi';
+                }
+                if (cell.keterangan) s += ' | Keterangan: ' + cell.keterangan;
+                return s;
+            },
+            statusBadge(status) {
+                const s = (status || '').toLowerCase();
+                if (s === 'late') return 'bg-yellow-100 text-yellow-700';
+                if (s === 'excused') return 'bg-red-100 text-red-700';
+                return 'bg-green-100 text-green-700';
+            },
+            renderCharts() {
+                if (this.charts.bar) this.charts.bar.destroy();
+                if (this.charts.donut) this.charts.donut.destroy();
+                const barEl = this.$refs.chartBar;
+                const donutEl = this.$refs.chartDonut;
+                if (!barEl || !donutEl) return;
+                const perSesi = this.stats.perSesi;
+                this.charts.bar = new Chart(barEl, {
+                    type: 'bar',
+                    data: {
+                        labels: perSesi.map(p => this.formatKey(p.key)),
+                        datasets: [
+                            { label: 'Hadir', data: perSesi.map(p => p.H), backgroundColor: '#22c55e' },
+                            { label: 'Telat', data: perSesi.map(p => p.L), backgroundColor: '#eab308' },
+                            { label: 'Izin', data: perSesi.map(p => p.I), backgroundColor: '#ef4444' }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: { x: { stacked: true }, y: { stacked: true } },
+                        plugins: { legend: { position: 'bottom' } }
+                    }
+                });
+                this.charts.donut = new Chart(donutEl, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Hadir', 'Telat', 'Izin', 'Kosong'],
+                        datasets: [{ data: [this.stats.hadir, this.stats.telat, this.stats.izin, this.stats.kosong], backgroundColor: ['#22c55e', '#eab308', '#ef4444', '#e2e8f0'] }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+                });
+            },
+            exportMatrix() {
+                const { sessions, matrix } = this.filtered;
+                const header = ['NPM', 'Nama', 'Kelas', ...sessions.map(s => s.label)];
+                const rows = matrix.map(r => [r.npm, r.nama, r.kelas, ...r.cells.map(c => {
+                    let t = c.status || '';
+                    if (c.perbaikan) {
+                        t = (c.status || '') + '→' + c.statusManual;
+                    } else if (c.source === 'manual') {
+                        t += '*';
+                    }
+                    return t;
+                })]);
+                const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+                ws['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 10 }, ...sessions.map(() => ({ wch: 16 }))];
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, 'Rekap');
+                XLSX.writeFile(wb, 'rekap-presensi.xlsx');
+            },
+            exportSummary() {
+                const rows = [['NPM', 'Nama', 'Kelas', 'H', 'L', 'I', 'Total', '% Hadir'], ...this.summaryRows.map(s => [s.npm, s.nama, s.kelas, s.H, s.L, s.I, s.total, s.pct])];
+                const ws = XLSX.utils.aoa_to_sheet(rows);
+                ws['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 10 }, { wch: 5 }, { wch: 5 }, { wch: 5 }, { wch: 6 }, { wch: 8 }];
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, 'Ringkasan');
+                XLSX.writeFile(wb, 'ringkasan-presensi.xlsx');
+            },
+            exportManual() {
+                const rows = [['NPM', 'Nama', 'Angkatan', 'Blok', 'Kelas', 'Tanggal', 'Status', 'Keterangan', 'Status Sinkron'], ...this.countManual.map(m => [m.npm, m.nama, m.angkatan, m.blok, m.kelas, m.tanggalKey, m.status, m.keterangan, m.statusSinkron])];
+                const ws = XLSX.utils.aoa_to_sheet(rows);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, 'DataManual');
+                XLSX.writeFile(wb, 'data-manual.xlsx');
+            },
+            indicatorLabel(ind) {
+                if (ind === 'cocok') return 'Cocok';
+                if (ind === 'beda') return 'Beda';
+                return 'Belum';
+            },
+            indicatorTitle(ind) {
+                if (ind === 'cocok') return 'Blok & kelas cocok antara Moodle dan index.html';
+                if (ind === 'beda') return 'Blok/kelas berbeda antara Moodle dan index.html';
+                return 'Belum mengisi di index.html';
+            },
+            indicatorBadge(ind) {
+                if (ind === 'cocok') return 'bg-green-100 text-green-700';
+                if (ind === 'beda') return 'bg-amber-100 text-amber-700';
+                return 'bg-slate-100 text-slate-500';
+            },
+            exportPerbandingan() {
+                const { sessions, baris } = this.perbandingan;
+                const sessLabels = sessions.map(s => s.label);
+                const header = ['NPM', 'Nama', 'Kelas', 'Indikator', ...[...sessLabels.map(l => '[Moodle] ' + l), ...sessLabels.map(l => '[index] ' + l)]];
+                const rows = baris.map(r => [r.npm, r.nama, r.kelas, this.indicatorLabel(r.indicator), ...[...sessions.map(s => r.moodle[s.key] || ''), ...sessions.map(s => r.manual[s.key] || '')]]);
+                const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+                ws['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 10 }, { wch: 12 }, ...sessions.map(() => ({ wch: 20 }))];
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, 'Perbandingan');
+                XLSX.writeFile(wb, 'perbandingan-presensi.xlsx');
+            }
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
