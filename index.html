@@ -1,13 +1,350 @@
 <!DOCTYPE html>
-<html>
+<html lang="id">
 <head>
-    <title>Aplikasi Saya</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Form Presensi Manual</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
     <style>
-        body { margin: 0; }
-        iframe { width: 100vw; height: 100vh; border: none; }
+        body { font-family: 'Inter', sans-serif; }
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.98);
+            box-shadow: 0 10px 40px -10px rgba(0,0,0,0.08);
+        }
+        input, select, textarea { font-size: 16px !important; }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .loader-overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(248, 250, 252, 0.95); z-index: 50;
+            display: flex; justify-content: center; align-items: center; flex-direction: column;
+        }
     </style>
 </head>
-<body>
-    <iframe src="https://script.google.com/macros/s/AKfycbz1aT-Wop8NhhZ90TD504KFaQbqbLwSGXXWPvYaoX_VhGy-0AWz0eUrLRLs1p_D1HNK/exec"></iframe>
+<body class="bg-slate-50 min-h-screen flex items-start md:items-center justify-center p-0 md:p-4">
+
+<div id="app" class="w-full max-w-lg relative">
+    
+    <!-- Loading Screen -->
+    <div v-if="isFetchingData" class="loader-overlay">
+        <svg class="animate-spin h-10 w-10 text-indigo-600 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <p class="text-slate-600 font-medium">Memuat Database Mahasiswa...</p>
+    </div>
+
+    <div class="glass-effect rounded-none md:rounded-[2.5rem] min-h-screen md:min-h-0 p-6 md:p-10 border-0 md:border border-slate-100">
+        
+        <div class="text-center mb-8 mt-4 md:mt-0">
+            <div class="inline-flex items-center justify-center w-14 h-14 bg-indigo-600 text-white rounded-full mb-3 shadow-lg shadow-indigo-200">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+            </div>
+            <h1 class="text-3xl font-bold text-slate-800 tracking-tight">Presensi</h1>
+            <p class="text-sm text-slate-500 mt-1">Input Manual Admin (Lintas Angkatan)</p>
+        </div>
+
+        <form @submit.prevent="submitData" class="space-y-5">
+            
+            <!-- Grid: Angkatan & Blok -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <!-- Angkatan (Filter Utama) -->
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2 ml-1">Angkatan <span class="text-red-500">*</span></label>
+                    <div class="relative">
+                        <select v-model="form.angkatan" @change="resetBlokKelas" required
+                            class="w-full px-6 py-3.5 bg-slate-50 border border-slate-200 text-slate-700 rounded-full focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all outline-none appearance-none cursor-pointer">
+                            <option value="" disabled>Pilih Angkatan...</option>
+                            <option value="2026">2026</option>
+                            <option value="2025">2025</option>
+                            <option value="2024">2024</option>
+                            <option value="2023">2023</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-slate-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Blok (Tersaring berdasarkan rentang baris Angkatan) -->
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2 ml-1">Blok <span class="text-red-500">*</span></label>
+                    <div class="relative">
+                        <select v-model="form.blok" :disabled="!form.angkatan" required
+                            class="w-full px-6 py-3.5 bg-slate-50 border border-slate-200 text-slate-700 rounded-full focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all outline-none appearance-none cursor-pointer disabled:opacity-50">
+                            <option value="" disabled>Pilih Blok...</option>
+                            <option v-for="blk in listBlokTersedia" :value="blk">{{ blk }}</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-slate-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input NPM -->
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-2 ml-1">NPM <span class="text-red-500">*</span></label>
+                <input type="text" v-model="form.nim" @input="cariNama" required
+                    class="w-full px-6 py-3.5 bg-slate-50 border border-slate-200 text-slate-700 rounded-full focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all outline-none"
+                    placeholder="Ketik NPM...">
+            </div>
+
+            <!-- Input Nama (Auto-fill) -->
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-2 ml-1">Nama Lengkap</label>
+                <input type="text" v-model="form.nama" required readonly
+                    :class="{'bg-indigo-50 border-indigo-200 text-indigo-900': isNamaDitemukan, 'bg-slate-50 border-slate-200 text-slate-700': !isNamaDitemukan}"
+                    class="w-full px-6 py-3.5 rounded-full focus:outline-none transition-all"
+                    placeholder="Otomatis terisi...">
+                
+                <p v-if="isNamaDitemukan" class="text-xs text-indigo-600 mt-2 ml-2 font-medium flex items-center">
+                    <svg class="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"></path></svg>
+                    NPM Ditemukan (Kelas: {{ form.kelas || '-' }})
+                </p>
+            </div>
+
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-2 ml-1">Tanggal & Waktu Moodle <span class="text-red-500">*</span></label>
+                <div class="space-y-3">
+                    <div v-for="(t, index) in form.tanggalWaktuList" :key="index" class="flex items-center gap-2">
+                        <input type="datetime-local" v-model="form.tanggalWaktuList[index]"
+                            class="flex-1 w-full px-6 py-3.5 bg-slate-50 border border-slate-200 text-slate-700 rounded-full focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all outline-none cursor-pointer">
+                        <button type="button" v-if="form.tanggalWaktuList.length > 1" @click="hapusTanggal(index)"
+                            class="shrink-0 w-11 h-11 rounded-full bg-rose-100 text-rose-600 hover:bg-rose-200 font-bold text-xl leading-none transition-all"
+                            title="Hapus tanggal">−</button>
+                    </div>
+                </div>
+                <button type="button" @click="tambahTanggal" :disabled="form.tanggalWaktuList.length >= 10"
+                    :class="['mt-2 inline-flex items-center gap-1 px-4 py-2 rounded-full text-sm font-semibold transition-all', form.tanggalWaktuList.length >= 10 ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200 cursor-pointer']">
+                    + Tambah Tanggal/Waktu
+                </button>
+            </div>
+
+            <!-- Status -->
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-2 ml-1">Status Kehadiran <span class="text-red-500">*</span></label>
+                <div class="relative">
+                    <select v-model="form.status" required
+                        class="w-full px-6 py-3.5 bg-slate-50 border border-slate-200 text-slate-700 rounded-full focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all outline-none appearance-none cursor-pointer">
+                        <option value="Present">Present (Hadir)</option>
+                        <option value="Late">Late (Terlambat)</option>
+                        <option value="Excused">Excused (Izin)</option>
+                    </select>
+                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-6 text-slate-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Keterangan -->
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-2 ml-1">Keterangan <span class="text-red-500">*</span></label>
+                <textarea v-model="form.keterangan" required rows="2"
+                    class="w-full px-6 py-4 bg-slate-50 border border-slate-200 text-slate-700 rounded-3xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all outline-none resize-none"
+                    placeholder="Alasan input manual..."></textarea>
+            </div>
+
+            <!-- Submit Button -->
+            <div class="pt-4 pb-8 md:pb-0">
+                <button type="submit" :disabled="!isFormValid || isLoading || isFetchingData"
+                    :class="[
+                        (!isFormValid || isFetchingData) ? 'blur-[1px] opacity-50 grayscale cursor-not-allowed bg-slate-400' : 'bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-300 hover:shadow-indigo-400 active:scale-95 cursor-pointer',
+                        'w-full text-white font-semibold py-4 px-8 rounded-full transition-all duration-300 flex justify-center items-center'
+                    ]">
+                    
+                    <span v-if="!isLoading" class="tracking-wide">Simpan ke Database</span>
+                    
+                    <span v-else class="flex items-center tracking-wide">
+                        <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        Menyimpan...
+                    </span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script id="index-logic">
+    (function (scope) {
+        function normalisasiTanggalList(input) {
+            if (Array.isArray(input)) {
+                return input.filter(function (t) {
+                    return t && String(t).trim() !== '';
+                });
+            }
+            return input ? [input] : [];
+        }
+        function adaDuplikatTanggal(list) {
+            var seen = Object.create(null);
+            for (var i = 0; i < list.length; i++) {
+                if (seen[list[i]]) return true;
+                seen[list[i]] = true;
+            }
+            return false;
+        }
+        scope.IndexLogic = {
+            normalisasiTanggalList: normalisasiTanggalList,
+            adaDuplikatTanggal: adaDuplikatTanggal
+        };
+    })(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+
+<script>
+    const { createApp } = Vue
+
+    createApp({
+        data() {
+            return {
+                isFetchingData: true,
+                isLoading: false,
+                isNamaDitemukan: false,
+                form: {
+                    nim: '',
+                    nama: '',
+                    angkatan: '',
+                    blok: '',
+                    kelas: '',
+                    tanggalWaktuList: [''],
+                    status: 'Present',
+                    keterangan: ''
+                },
+                listMahasiswa: [],       // Menyimpan data array mahasiswa (NPM, Nama, Kelas)
+                mappingBlokAngkatan: {}  // Menyimpan pemetaan blok dari code.gs
+            }
+        },
+        computed: {
+            // Mengambil pilihan blok yang tersedia berdasarkan angkatan yang dipilih
+            listBlokTersedia() {
+                if (!this.form.angkatan) return [];
+                return this.mappingBlokAngkatan[this.form.angkatan] || [];
+            },
+            isFormValid() {
+                const dates = IndexLogic.normalisasiTanggalList(this.form.tanggalWaktuList);
+                return this.form.nim &&
+                       this.form.nama &&
+                       this.form.angkatan &&
+                       this.form.blok &&
+                       this.form.kelas &&
+                       dates.length > 0 &&
+                       !IndexLogic.adaDuplikatTanggal(dates) &&
+                       this.form.status &&
+                       this.form.keterangan.trim().length > 0;
+            }
+        },
+        mounted() {
+            if (typeof google !== 'undefined') {
+                google.script.run
+                    .withSuccessHandler((response) => {
+                        this.listMahasiswa = response.mahasiswa;
+                        this.mappingBlokAngkatan = response.mappingBlok;
+                        this.isFetchingData = false;
+                    })
+                    .withFailureHandler((error) => {
+                        console.error('Gagal memuat data MHS:', error);
+                        this.isFetchingData = false;
+                        alert('Gagal terhubung ke Database Mahasiswa.');
+                    })
+                    .getMahasiswaData();
+            } else {
+                // Simulasi offline untuk testing
+                setTimeout(() => {
+                    this.mappingBlokAngkatan = {
+                        '2026': ['Cardiology', 'Respiratory System'],
+                        '2025': ['Digestive System', 'Neurology'],
+                        '2024': ['Pediatrics', 'Surgery'],
+                        '2023': ['Internal Medicine', 'Obstetrics']
+                    };
+                    this.listMahasiswa = [
+                        { npm: '12345', nama: 'Budi Santoso', kelas: 'Kelas B' }
+                    ];
+                    this.isFetchingData = false; 
+                }, 1000);
+            }
+        },
+        methods: {
+            resetBlokKelas() {
+                this.form.blok = '';
+                this.form.kelas = '';
+                this.form.nim = '';
+                this.form.nama = '';
+                this.isNamaDitemukan = false;
+            },
+            cariNama() {
+                const nimDicari = this.form.nim.trim();
+                const found = this.listMahasiswa.find(m => m.npm === nimDicari);
+                
+                if (found) {
+                    this.form.nama = found.nama;
+                    this.form.kelas = found.kelas || 'Kelas A'; // Otomatis mengisi kelas dari database
+                    this.isNamaDitemukan = true;
+                } else {
+                    if (this.isNamaDitemukan) {
+                        this.form.nama = '';
+                        this.form.kelas = '';
+                    }
+                    this.isNamaDitemukan = false;
+                }
+            },
+            tambahTanggal() {
+                if (this.form.tanggalWaktuList.length < 10) {
+                    this.form.tanggalWaktuList.push('');
+                }
+            },
+            hapusTanggal(index) {
+                if (this.form.tanggalWaktuList.length > 1) {
+                    this.form.tanggalWaktuList.splice(index, 1);
+                }
+            },
+            submitData() {
+                if (!this.isFormValid) return;
+                this.isLoading = true;
+                
+                if (typeof google !== 'undefined') {
+                    google.script.run
+                        .withSuccessHandler((response) => {
+                            this.isLoading = false;
+                            if(response.status === 'success') {
+                                const tanggalCount = IndexLogic.normalisasiTanggalList(this.form.tanggalWaktuList).length;
+                                alert('Data presensi atas nama ' + this.form.nama + ' berhasil disimpan untuk ' + tanggalCount + ' pertemuan.');
+                                this.form.nim = '';
+                                this.form.nama = '';
+                                this.form.tanggalWaktuList = [''];
+                                this.form.keterangan = '';
+                                this.isNamaDitemukan = false;
+                            } else {
+                                alert('Gagal menyimpan: ' + response.message);
+                            }
+                        })
+                        .withFailureHandler((error) => {
+                            this.isLoading = false;
+                            alert('Terjadi kesalahan server: ' + error.message);
+                        })
+                        .simpanKeDatabase(this.form);
+                } else {
+                    setTimeout(() => {
+                        this.isLoading = false;
+                        const tanggalCount = IndexLogic.normalisasiTanggalList(this.form.tanggalWaktuList).length;
+                        alert('Simulasi: Data tersimpan untuk ' + tanggalCount + ' pertemuan.');
+                        this.form.nim = '';
+                        this.form.nama = '';
+                        this.form.tanggalWaktuList = [''];
+                        this.form.keterangan = '';
+                        this.isNamaDitemukan = false;
+                    }, 1500);
+                }
+            }
+        }
+    }).mount('#app')
+</script>
 </body>
 </html>
